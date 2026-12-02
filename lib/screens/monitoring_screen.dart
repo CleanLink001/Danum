@@ -44,7 +44,12 @@ class _MonitoringScreenState extends State<MonitoringScreen> with SingleTickerPr
       appBar: AppBar(
         title: Row(
           children: [
-            Text(settings.translate('real_time_monitor')),
+            Flexible(
+              child: Text(
+                settings.translate('real_time_monitor'),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
             const SizedBox(width: 10),
             _buildLiveIndicator(),
           ],
@@ -67,7 +72,25 @@ class _MonitoringScreenState extends State<MonitoringScreen> with SingleTickerPr
         builder: (context, snapshot) {
           final history = simulationService.history;
           if (history.isEmpty) {
-            return const Center(child: CircularProgressIndicator());
+            final isDark = Theme.of(context).brightness == Brightness.dark;
+            return Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const CircularProgressIndicator(color: Color(0xFF22D3EE)),
+                  const SizedBox(height: 16),
+                  Text(
+                    settings.isSimulationMode
+                        ? settings.translate('init_local_stream')
+                        : settings.translate('connecting_firebase'),
+                    style: TextStyle(
+                      color: isDark ? Colors.white54 : const Color(0xFF64748B),
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
+              ),
+            );
           }
 
           if (!_showGraphs) {
@@ -191,19 +214,20 @@ class _MonitoringScreenState extends State<MonitoringScreen> with SingleTickerPr
   }
 
   Widget _buildAdvancedMetricsHeader(List<WaterQualityData> history, SettingsService settings) {
-    // Calculate session volatility (simple range)
+    // Calculate session volatility (clamped 0-100%)
     double phMin = history.map((e) => e.ph).reduce((a, b) => a < b ? a : b);
     double phMax = history.map((e) => e.ph).reduce((a, b) => a > b ? a : b);
+    double stability = (100 - (phMax - phMin) * 20).clamp(0.0, 100.0);
     double tdsAvg = history.map((e) => e.tds).reduce((a, b) => a + b) / history.length;
     double turbMax = history.map((e) => e.turbidity).reduce((a, b) => a > b ? a : b);
 
     return Row(
       children: [
-        _buildAdvancedChip(settings.translate('stability'), '${(100 - (phMax - phMin) * 20).toStringAsFixed(1)}%', Colors.greenAccent),
+        _buildAdvancedChip(settings.translate('stability'), '${stability.toStringAsFixed(1)}%', Colors.greenAccent),
         const SizedBox(width: 10),
-        _buildAdvancedChip(settings.translate('avg_tds'), '${tdsAvg.toInt()}ppm', Colors.cyanAccent),
+        _buildAdvancedChip(settings.translate('avg_tds'), '${tdsAvg.toInt()} ppm', Colors.cyanAccent),
         const SizedBox(width: 10),
-        _buildAdvancedChip(settings.translate('max_turb'), turbMax.toStringAsFixed(1), Colors.deepPurpleAccent),
+        _buildAdvancedChip(settings.translate('max_turb'), '${turbMax.toStringAsFixed(1)} NTU', Colors.deepPurpleAccent),
       ],
     );
   }
@@ -224,26 +248,47 @@ class _MonitoringScreenState extends State<MonitoringScreen> with SingleTickerPr
         ),
         child: Column(
           children: [
-            Text(label, style: TextStyle(color: labelColor, fontSize: 9, fontWeight: FontWeight.bold)),
+            Text(
+              label,
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: labelColor, fontSize: 9, fontWeight: FontWeight.bold),
+            ),
             const SizedBox(height: 4),
-            Text(value, style: TextStyle(color: valueColor, fontSize: 13, fontWeight: FontWeight.w900)),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(value, style: TextStyle(color: valueColor, fontSize: 13, fontWeight: FontWeight.w900)),
+            ),
           ],
         ),
       ),
     );
   }
 
+  String _formatTime(DateTime dt) {
+    return '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}:${dt.second.toString().padLeft(2, '0')}';
+  }
+
   Widget _buildComparisonChart(List<WaterQualityData> history, SettingsService settings) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final cardColor = Theme.of(context).cardTheme.color;
     final textColor = isDark ? Colors.white : const Color(0xFF0F172A);
+    final subColor = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    final borderColor = isDark ? Colors.white.withValues(alpha: 0.05) : Colors.black.withValues(alpha: 0.06);
+    final bool showDots = history.length <= 5;
+    final List<String> activeLabels = [
+      if (_showPh) 'pH',
+      if (_showTds) 'TDS',
+      if (_showTurb) 'TURB',
+    ];
 
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: cardColor,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.05)),
+        border: Border.all(color: borderColor),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -251,9 +296,14 @@ class _MonitoringScreenState extends State<MonitoringScreen> with SingleTickerPr
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(settings.translate('correlation_analysis'), style: TextStyle(color: textColor, fontSize: 14, fontWeight: FontWeight.bold)),
+              Expanded(
+                child: Text(
+                  settings.translate('correlation_analysis'),
+                  style: TextStyle(color: textColor, fontSize: 14, fontWeight: FontWeight.bold),
+                ),
+              ),
               IconButton(
-                icon: const Icon(Icons.info_outline_rounded, size: 16, color: Colors.white38),
+                icon: Icon(Icons.info_outline_rounded, size: 16, color: subColor),
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(),
                 onPressed: () => _showCorrelationInfo(context, settings),
@@ -265,33 +315,94 @@ class _MonitoringScreenState extends State<MonitoringScreen> with SingleTickerPr
             height: 150,
             child: LineChart(
               LineChartData(
-                gridData: const FlGridData(show: false),
-                titlesData: const FlTitlesData(show: false),
+                minY: 0,
+                maxY: 100,
+                gridData: FlGridData(
+                  show: true,
+                  drawVerticalLine: false,
+                  horizontalInterval: 25,
+                  getDrawingHorizontalLine: (value) => FlLine(
+                    color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.black.withValues(alpha: 0.05),
+                    strokeWidth: 1,
+                  ),
+                ),
+                titlesData: FlTitlesData(
+                  topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                  rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                  bottomTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                  leftTitles: AxisTitles(
+                    sideTitles: SideTitles(
+                      showTitles: true,
+                      reservedSize: 32,
+                      interval: 50,
+                      getTitlesWidget: (value, meta) => Text(
+                        '${value.toInt()}%',
+                        style: TextStyle(color: subColor, fontSize: 9),
+                      ),
+                    ),
+                  ),
+                ),
                 borderData: FlBorderData(show: false),
+                lineTouchData: LineTouchData(
+                  touchTooltipData: LineTouchTooltipData(
+                    getTooltipColor: (_) => isDark ? const Color(0xFF0F172A) : Colors.white,
+                    getTooltipItems: (touchedSpots) {
+                      return touchedSpots.asMap().entries.map((entry) {
+                        final int lineOrder = entry.key;
+                        final spot = entry.value;
+                        final int idx = spot.spotIndex.clamp(0, history.length - 1);
+                        final d = history[idx];
+                        final String series = lineOrder < activeLabels.length ? activeLabels[lineOrder] : '';
+                        String text;
+                        Color c;
+                        if (series == 'pH') {
+                          text = 'pH: ${d.ph.toStringAsFixed(2)}';
+                          c = Colors.blueAccent;
+                        } else if (series == 'TDS') {
+                          text = 'TDS: ${d.tds.toInt()} ppm';
+                          c = Colors.cyanAccent;
+                        } else {
+                          text = 'Turb: ${d.turbidity.toStringAsFixed(1)} NTU';
+                          c = Colors.deepPurpleAccent;
+                        }
+                        if (lineOrder == 0) {
+                          text = '${_formatTime(d.timestamp)}\n$text';
+                        }
+                        return LineTooltipItem(
+                          text,
+                          TextStyle(color: c, fontSize: 10, fontWeight: FontWeight.bold),
+                        );
+                      }).toList();
+                    },
+                  ),
+                ),
                 lineBarsData: [
                   if (_showPh)
                     LineChartBarData(
-                      spots: history.asMap().entries.map((e) => FlSpot(e.key.toDouble(), e.value.ph * 10)).toList(),
+                      spots: history.asMap().entries.map((e) => FlSpot(e.key.toDouble(), (e.value.ph / 14.0 * 100.0).clamp(0.0, 100.0))).toList(),
                       isCurved: true,
+                      preventCurveOverShooting: true,
                       color: Colors.blueAccent,
                       barWidth: 2,
-                      dotData: const FlDotData(show: false),
+                      dotData: FlDotData(show: showDots),
                     ),
                   if (_showTds)
                     LineChartBarData(
-                      spots: history.asMap().entries.map((e) => FlSpot(e.key.toDouble(), e.value.tds / 5)).toList(),
+                      spots: history.asMap().entries.map((e) => FlSpot(e.key.toDouble(), (e.value.tds / 1000.0 * 100.0).clamp(0.0, 100.0))).toList(),
                       isCurved: true,
+                      preventCurveOverShooting: true,
                       color: Colors.cyanAccent,
                       barWidth: 2,
-                      dotData: const FlDotData(show: false),
+                      dotData: FlDotData(show: showDots),
                     ),
                   if (_showTurb)
                     LineChartBarData(
-                      spots: history.asMap().entries.map((e) => FlSpot(e.key.toDouble(), e.value.turbidity * 10)).toList(),
+                      spots: history.asMap().entries.map((e) => FlSpot(e.key.toDouble(), (e.value.turbidity / 20.0 * 100.0).clamp(0.0, 100.0))).toList(),
                       isCurved: true,
+                      preventCurveOverShooting: true,
                       color: Colors.deepPurpleAccent,
                       barWidth: 2,
-                      dotData: const FlDotData(show: false),
+                      dotData: FlDotData(show: showDots),
                     ),
                 ],
               ),
@@ -301,11 +412,11 @@ class _MonitoringScreenState extends State<MonitoringScreen> with SingleTickerPr
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              _buildInteractiveLegend('pH', Colors.blueAccent, _showPh, () => setState(() => _showPh = !_showPh)),
+              _buildInteractiveLegend('pH', Colors.blueAccent, _showPh, () => setState(() => _showPh = !_showPh), isDark, subColor),
               const SizedBox(width: 15),
-              _buildInteractiveLegend('TDS', Colors.cyanAccent, _showTds, () => setState(() => _showTds = !_showTds)),
+              _buildInteractiveLegend('TDS', Colors.cyanAccent, _showTds, () => setState(() => _showTds = !_showTds), isDark, subColor),
               const SizedBox(width: 15),
-              _buildInteractiveLegend('TURB', Colors.deepPurpleAccent, _showTurb, () => setState(() => _showTurb = !_showTurb)),
+              _buildInteractiveLegend('TURB', Colors.deepPurpleAccent, _showTurb, () => setState(() => _showTurb = !_showTurb), isDark, subColor),
             ],
           ),
         ],
@@ -314,6 +425,9 @@ class _MonitoringScreenState extends State<MonitoringScreen> with SingleTickerPr
   }
 
   void _showCorrelationInfo(BuildContext context, SettingsService settings) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final subColor = isDark ? Colors.white70 : const Color(0xFF475569);
+
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
@@ -331,7 +445,7 @@ class _MonitoringScreenState extends State<MonitoringScreen> with SingleTickerPr
             Text(
               settings.translate('correlation_desc'),
               textAlign: TextAlign.center,
-              style: const TextStyle(color: Colors.white70, height: 1.5),
+              style: TextStyle(color: subColor, height: 1.5),
             ),
             const SizedBox(height: 20),
             SizedBox(
@@ -359,11 +473,35 @@ class _MonitoringScreenState extends State<MonitoringScreen> with SingleTickerPr
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final cardColor = Theme.of(context).cardTheme.color;
     final textColor = isDark ? Colors.white : const Color(0xFF0F172A);
-    
+    final subColor = isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    final borderColor = isDark ? Colors.white.withValues(alpha: 0.05) : Colors.black.withValues(alpha: 0.06);
+
     final current = getValue(history.last);
     final previous = history.length > 1 ? getValue(history[history.length - 2]) : current;
     final diff = current - previous;
-    final isRising = diff > 0;
+    final bool isSteady = diff.abs() < 0.005;
+    final bool isWorsening = unit == 'pH'
+        ? (current - 7.0).abs() > (previous - 7.0).abs()
+        : diff > 0;
+    final Color trendColor = isSteady
+        ? subColor
+        : (isWorsening ? Colors.redAccent : const Color(0xFF10B981));
+    final IconData trendIcon = isSteady
+        ? Icons.trending_flat_rounded
+        : (diff > 0 ? Icons.trending_up_rounded : Icons.trending_down_rounded);
+
+    final values = history.map(getValue).toList();
+    double minVal = values.reduce((a, b) => a < b ? a : b);
+    double maxVal = values.reduce((a, b) => a > b ? a : b);
+    final double defaultPad = unit == 'pH' ? 0.5 : (unit == 'ppm' ? 20.0 : 1.0);
+    final double range = maxVal - minVal;
+    final double pad = range == 0 ? defaultPad : range * 0.2;
+    double minY = (minVal - pad).clamp(0.0, double.infinity);
+    double maxY = maxVal + pad;
+    if (unit == 'pH' && maxY > 14.0) maxY = 14.0;
+    if (maxY <= minY) maxY = minY + defaultPad;
+
+    final bool showDots = history.length <= 5;
 
     return Material(
       color: Colors.transparent,
@@ -375,50 +513,55 @@ class _MonitoringScreenState extends State<MonitoringScreen> with SingleTickerPr
           decoration: BoxDecoration(
             color: cardColor,
             borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.05)),
+            border: Border.all(color: borderColor),
           ),
           child: Column(
             children: [
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Text(title, style: TextStyle(color: textColor.withValues(alpha: 0.5), fontSize: 12, fontWeight: FontWeight.bold)),
-                          const SizedBox(width: 8),
-                          Icon(Icons.info_outline_rounded, size: 14, color: color.withValues(alpha: 0.3)),
-                        ],
-                      ),
-                      const SizedBox(height: 5),
-                      Row(
-                        children: [
-                          Text(current.toStringAsFixed(1), style: TextStyle(color: textColor, fontSize: 24, fontWeight: FontWeight.w900)),
-                          const SizedBox(width: 5),
-                          Text(unit, style: const TextStyle(color: Colors.white24, fontSize: 12)),
-                        ],
-                      ),
-                    ],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                title,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(color: subColor, fontSize: 12, fontWeight: FontWeight.bold),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Icon(Icons.info_outline_rounded, size: 14, color: color.withValues(alpha: 0.6)),
+                          ],
+                        ),
+                        const SizedBox(height: 5),
+                        Row(
+                          children: [
+                            Text(current.toStringAsFixed(1), style: TextStyle(color: textColor, fontSize: 24, fontWeight: FontWeight.w900)),
+                            const SizedBox(width: 5),
+                            Text(unit, style: TextStyle(color: subColor, fontSize: 12, fontWeight: FontWeight.w600)),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
+                  const SizedBox(width: 8),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                     decoration: BoxDecoration(
-                      color: (isRising ? Colors.redAccent : Colors.greenAccent).withValues(alpha: 0.1),
+                      color: trendColor.withValues(alpha: 0.12),
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Row(
                       children: [
-                        Icon(
-                          isRising ? Icons.trending_up : Icons.trending_down,
-                          color: isRising ? Colors.redAccent : Colors.greenAccent,
-                          size: 14,
-                        ),
+                        Icon(trendIcon, color: trendColor, size: 14),
                         const SizedBox(width: 4),
                         Text(
                           diff.abs().toStringAsFixed(2),
-                          style: TextStyle(color: isRising ? Colors.redAccent : Colors.greenAccent, fontSize: 10, fontWeight: FontWeight.bold),
+                          style: TextStyle(color: trendColor, fontSize: 10, fontWeight: FontWeight.bold),
                         ),
                       ],
                     ),
@@ -427,20 +570,64 @@ class _MonitoringScreenState extends State<MonitoringScreen> with SingleTickerPr
               ),
               const SizedBox(height: 20),
               SizedBox(
-                height: 80,
+                height: 90,
                 child: LineChart(
                   LineChartData(
-                    gridData: const FlGridData(show: false),
-                    titlesData: const FlTitlesData(show: false),
+                    minY: minY,
+                    maxY: maxY,
+                    gridData: FlGridData(
+                      show: true,
+                      drawVerticalLine: false,
+                      horizontalInterval: (maxY - minY) / 2,
+                      getDrawingHorizontalLine: (value) => FlLine(
+                        color: isDark ? Colors.white.withValues(alpha: 0.04) : Colors.black.withValues(alpha: 0.05),
+                        strokeWidth: 1,
+                      ),
+                    ),
+                    titlesData: FlTitlesData(
+                      topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                      rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                      bottomTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                      leftTitles: AxisTitles(
+                        sideTitles: SideTitles(
+                          showTitles: true,
+                          reservedSize: 34,
+                          interval: (maxY - minY) / 2,
+                          getTitlesWidget: (value, meta) => Text(
+                            unit == 'ppm' ? value.toInt().toString() : value.toStringAsFixed(1),
+                            style: TextStyle(color: subColor, fontSize: 9),
+                          ),
+                        ),
+                      ),
+                    ),
                     borderData: FlBorderData(show: false),
+                    lineTouchData: LineTouchData(
+                      touchTooltipData: LineTouchTooltipData(
+                        getTooltipColor: (_) => isDark ? const Color(0xFF0F172A) : Colors.white,
+                        getTooltipItems: (touchedSpots) {
+                          return touchedSpots.map((spot) {
+                            final int idx = spot.spotIndex.clamp(0, history.length - 1);
+                            final d = history[idx];
+                            final String valStr = unit == 'ppm'
+                                ? '${spot.y.toInt()} $unit'
+                                : '${spot.y.toStringAsFixed(2)} $unit';
+                            return LineTooltipItem(
+                              '$valStr\n${_formatTime(d.timestamp)}',
+                              TextStyle(color: color, fontSize: 10, fontWeight: FontWeight.bold),
+                            );
+                          }).toList();
+                        },
+                      ),
+                    ),
                     lineBarsData: [
                       LineChartBarData(
                         spots: history.asMap().entries.map((e) => FlSpot(e.key.toDouble(), getValue(e.value))).toList(),
                         isCurved: true,
+                        preventCurveOverShooting: true,
                         color: color,
                         barWidth: 3,
-                        dotData: const FlDotData(show: false),
-                        belowBarData: BarAreaData(show: true, color: color.withValues(alpha: 0.05)),
+                        dotData: FlDotData(show: showDots),
+                        belowBarData: BarAreaData(show: true, color: color.withValues(alpha: 0.08)),
                       ),
                     ],
                   ),
@@ -453,7 +640,8 @@ class _MonitoringScreenState extends State<MonitoringScreen> with SingleTickerPr
     );
   }
 
-  Widget _buildInteractiveLegend(String label, Color color, bool isActive, VoidCallback onTap) {
+  Widget _buildInteractiveLegend(String label, Color color, bool isActive, VoidCallback onTap, bool isDark, Color subColor) {
+    final inactiveBorder = isDark ? Colors.white10 : Colors.black12;
     return GestureDetector(
       onTap: onTap,
       child: AnimatedContainer(
@@ -462,7 +650,7 @@ class _MonitoringScreenState extends State<MonitoringScreen> with SingleTickerPr
         decoration: BoxDecoration(
           color: isActive ? color.withValues(alpha: 0.1) : Colors.transparent,
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: isActive ? color.withValues(alpha: 0.2) : Colors.white10),
+          border: Border.all(color: isActive ? color.withValues(alpha: 0.3) : inactiveBorder),
         ),
         child: Row(
           children: [
@@ -470,7 +658,7 @@ class _MonitoringScreenState extends State<MonitoringScreen> with SingleTickerPr
               width: 8,
               height: 8,
               decoration: BoxDecoration(
-                color: isActive ? color : Colors.white10,
+                color: isActive ? color : subColor.withValues(alpha: 0.3),
                 shape: BoxShape.circle,
               ),
             ),
@@ -478,7 +666,7 @@ class _MonitoringScreenState extends State<MonitoringScreen> with SingleTickerPr
             Text(
               label,
               style: TextStyle(
-                color: isActive ? color : Colors.white24,
+                color: isActive ? color : subColor,
                 fontSize: 10,
                 fontWeight: isActive ? FontWeight.bold : FontWeight.normal,
               ),
@@ -506,16 +694,17 @@ class _MonitoringScreenState extends State<MonitoringScreen> with SingleTickerPr
             borderRadius: BorderRadius.circular(20),
           ),
           child: Column(
-            children: recentLogs.map((log) => _buildLogRow(log, isDark)).toList(),
+            children: recentLogs.asMap().entries.map((entry) => _buildLogRow(entry.value, entry.key + 1, isDark)).toList(),
           ),
         ),
       ],
     );
   }
 
-  Widget _buildLogRow(WaterQualityData log, bool isDark) {
+  Widget _buildLogRow(WaterQualityData log, int index, bool isDark) {
     final textColor = isDark ? Colors.white : const Color(0xFF0F172A);
     final subColor = isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8);
+    final dateStr = '${log.timestamp.month.toString().padLeft(2, '0')}/${log.timestamp.day.toString().padLeft(2, '0')}';
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 15),
@@ -528,10 +717,14 @@ class _MonitoringScreenState extends State<MonitoringScreen> with SingleTickerPr
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('${log.timestamp.hour}:${log.timestamp.minute.toString().padLeft(2, '0')}:${log.timestamp.second.toString().padLeft(2, '0')}', 
-                style: TextStyle(color: textColor, fontSize: 13, fontWeight: FontWeight.bold)),
-              Text('Seq #${log.timestamp.millisecondsSinceEpoch.toString().substring(10)}', 
-                style: TextStyle(color: subColor, fontSize: 10)),
+              Text(
+                _formatTime(log.timestamp),
+                style: TextStyle(color: textColor, fontSize: 13, fontWeight: FontWeight.bold),
+              ),
+              Text(
+                '$dateStr • #$index',
+                style: TextStyle(color: subColor, fontSize: 10),
+              ),
             ],
           ),
           Text('${log.ph.toStringAsFixed(1)} pH', style: const TextStyle(color: Colors.blueAccent, fontWeight: FontWeight.bold, fontSize: 12)),

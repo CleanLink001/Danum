@@ -96,88 +96,68 @@ class _ReportsScreenState extends State<ReportsScreen> {
   bool _showRawTelemetryLogs = false;
   int _visibleLogLimit = 15;
 
-  List<WaterQualityData> _getFilteredRawLogs(List<WaterQualityData> logs) {
-    if (logs.isEmpty) return logs;
+  List<T> _filterByDate<T>(
+    List<T> items,
+    DateTime Function(T) getTimestamp, {
+    bool useActivePreset = true,
+    DateTime? overrideDate,
+    TimeOfDay? overrideStart,
+    TimeOfDay? overrideEnd,
+  }) {
+    if (items.isEmpty) return items;
     final now = DateTime.now();
     final sixMonthsAgo = now.subtract(const Duration(days: 180));
-    final validLogs = logs.where((e) => e.timestamp.isAfter(sixMonthsAgo)).toList();
+    final validItems = items.where((e) => getTimestamp(e).isAfter(sixMonthsAgo)).toList();
+
+    if (overrideDate != null) {
+      DateTime dayStart = DateTime(overrideDate.year, overrideDate.month, overrideDate.day, 0, 0, 0);
+      DateTime dayEnd = DateTime(overrideDate.year, overrideDate.month, overrideDate.day, 23, 59, 59, 999);
+
+      if (overrideStart != null) {
+        dayStart = DateTime(overrideDate.year, overrideDate.month, overrideDate.day, overrideStart.hour, overrideStart.minute);
+      }
+      if (overrideEnd != null) {
+        dayEnd = DateTime(overrideDate.year, overrideDate.month, overrideDate.day, overrideEnd.hour, overrideEnd.minute, 59, 999);
+      }
+
+      return validItems.where((e) {
+        final ts = getTimestamp(e);
+        return !ts.isBefore(dayStart) && !ts.isAfter(dayEnd);
+      }).toList();
+    }
+
+    if (!useActivePreset) return validItems;
 
     if (_presetFilter == 'Today') {
       final startOfToday = DateTime(now.year, now.month, now.day);
-      return validLogs.where((e) => e.timestamp.isAfter(startOfToday.subtract(const Duration(milliseconds: 1)))).toList();
+      return validItems.where((e) => !getTimestamp(e).isBefore(startOfToday)).toList();
     } else if (_presetFilter == 'Weekly') {
       final weekAgo = now.subtract(const Duration(days: 7));
-      return validLogs.where((e) => e.timestamp.isAfter(weekAgo)).toList();
+      return validItems.where((e) => getTimestamp(e).isAfter(weekAgo)).toList();
     } else if (_presetFilter == 'Monthly') {
       final monthAgo = now.subtract(const Duration(days: 30));
-      return validLogs.where((e) => e.timestamp.isAfter(monthAgo)).toList();
-    } else if (_presetFilter == 'Custom') {
-      List<WaterQualityData> result = List.from(validLogs);
-
-      if (_selectedDate != null) {
-        DateTime dayStart = DateTime(_selectedDate!.year, _selectedDate!.month, _selectedDate!.day, 0, 0, 0);
-        DateTime dayEnd = DateTime(_selectedDate!.year, _selectedDate!.month, _selectedDate!.day, 23, 59, 59, 999);
-
-        if (_startTime != null && _endTime != null) {
-          dayStart = DateTime(_selectedDate!.year, _selectedDate!.month, _selectedDate!.day, _startTime!.hour, _startTime!.minute);
-          dayEnd = DateTime(_selectedDate!.year, _selectedDate!.month, _selectedDate!.day, _endTime!.hour, _endTime!.minute, 59, 999);
-        } else if (_startTime != null) {
-          dayStart = DateTime(_selectedDate!.year, _selectedDate!.month, _selectedDate!.day, _startTime!.hour, _startTime!.minute);
-        } else if (_endTime != null) {
-          dayEnd = DateTime(_selectedDate!.year, _selectedDate!.month, _selectedDate!.day, _endTime!.hour, _endTime!.minute, 59, 999);
-        }
-
-        result = result.where((e) {
-          final isAfterStart = e.timestamp.isAfter(dayStart.subtract(const Duration(milliseconds: 1)));
-          final isBeforeEnd = e.timestamp.isBefore(dayEnd.add(const Duration(milliseconds: 1)));
-          return isAfterStart && isBeforeEnd;
-        }).toList();
-      }
-
-      return result;
+      return validItems.where((e) => getTimestamp(e).isAfter(monthAgo)).toList();
+    } else if (_presetFilter == 'Custom' && _selectedDate != null) {
+      return _filterByDate(
+        validItems,
+        getTimestamp,
+        useActivePreset: false,
+        overrideDate: _selectedDate,
+        overrideStart: _startTime,
+        overrideEnd: _endTime,
+      );
     }
 
-    return validLogs; // 'All' - strictly within 6 months
+    return validItems; // 'All' - strictly within 6 months
   }
 
+  List<WaterQualityData> _getFilteredRawLogs(List<WaterQualityData> logs) =>
+      _filterByDate(logs, (e) => e.timestamp);
+
   List<AuditLog> _getFilteredAuditLogs(List<AuditLog> auditLogs) {
-    if (auditLogs.isEmpty) return auditLogs;
-    final now = DateTime.now();
-    final sixMonthsAgo = now.subtract(const Duration(days: 180));
-    final validLogs = auditLogs.where((e) => e.timestamp.isAfter(sixMonthsAgo)).toList();
-
-    if (_presetFilter == 'Today') {
-      final startOfToday = DateTime(now.year, now.month, now.day);
-      return validLogs.where((e) => e.timestamp.isAfter(startOfToday.subtract(const Duration(milliseconds: 1)))).toList();
-    } else if (_presetFilter == 'Weekly') {
-      final weekAgo = now.subtract(const Duration(days: 7));
-      return validLogs.where((e) => e.timestamp.isAfter(weekAgo)).toList();
-    } else if (_presetFilter == 'Monthly') {
-      final monthAgo = now.subtract(const Duration(days: 30));
-      return validLogs.where((e) => e.timestamp.isAfter(monthAgo)).toList();
-    } else if (_presetFilter == 'Custom') {
-      List<AuditLog> result = List.from(validLogs);
-
-      if (_selectedDate != null) {
-        DateTime dayStart = DateTime(_selectedDate!.year, _selectedDate!.month, _selectedDate!.day, 0, 0, 0);
-        DateTime dayEnd = DateTime(_selectedDate!.year, _selectedDate!.month, _selectedDate!.day, 23, 59, 59, 999);
-
-        if (_startTime != null && _endTime != null) {
-          dayStart = DateTime(_selectedDate!.year, _selectedDate!.month, _selectedDate!.day, _startTime!.hour, _startTime!.minute);
-          dayEnd = DateTime(_selectedDate!.year, _selectedDate!.month, _selectedDate!.day, _endTime!.hour, _endTime!.minute, 59, 999);
-        }
-
-        result = result.where((e) {
-          final isAfterStart = e.timestamp.isAfter(dayStart.subtract(const Duration(milliseconds: 1)));
-          final isBeforeEnd = e.timestamp.isBefore(dayEnd.add(const Duration(milliseconds: 1)));
-          return isAfterStart && isBeforeEnd;
-        }).toList();
-      }
-
-      return result;
-    }
-
-    return validLogs;
+    final filtered = _filterByDate(auditLogs, (e) => e.timestamp);
+    filtered.sort((a, b) => b.timestamp.compareTo(a.timestamp));
+    return filtered;
   }
 
   String _getFilterDescription(SettingsService settings) {
@@ -334,11 +314,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
                       if (index == 0) {
                         return _buildSummaryCard(context, filteredRawLogs, settings);
                       }
-                      if (index == 1) {
-                        return _buildTrendsSection(context, filteredRawLogs);
-                      }
 
-                      final itemIndex = index - 2;
+                      final itemIndex = index - 1;
                       if (itemIndex < displayedCount) {
                         if (_showRawTelemetryLogs) {
                           final rawData = reversedRawLogs[itemIndex];
@@ -364,7 +341,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
   int _getItemCount(int displayedCount, bool hasMoreLogs) {
     if (_activeTab == 'Audit Trail') return displayedCount + (hasMoreLogs ? 1 : 0);
-    return 2 + displayedCount + (hasMoreLogs ? 1 : 0);
+    return 1 + displayedCount + (hasMoreLogs ? 1 : 0);
   }
 
   Widget _buildFilterChipsBar(SettingsService settings) {
@@ -584,12 +561,16 @@ class _ReportsScreenState extends State<ReportsScreen> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-            _showRawTelemetryLogs 
-              ? settings.translate('raw_samples_count', {'count': totalItems.toString()})
-              : settings.translate('session_batches_count', {'count': totalItems.toString()}),
-            style: TextStyle(color: subColor, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 0.8),
+          Expanded(
+            child: Text(
+              _showRawTelemetryLogs 
+                ? settings.translate('raw_samples_count', {'count': totalItems.toString()})
+                : settings.translate('session_batches_count', {'count': totalItems.toString()}),
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: subColor, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 0.8),
+            ),
           ),
+          const SizedBox(width: 8),
           InkWell(
             onTap: () => setState(() => _showRawTelemetryLogs = !_showRawTelemetryLogs),
             borderRadius: BorderRadius.circular(12),
@@ -733,8 +714,21 @@ class _ReportsScreenState extends State<ReportsScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(_formatTimestamp(log.timestamp), style: TextStyle(color: subColor, fontSize: 10)),
-              Text('IP: ${log.ipAddress}', style: TextStyle(color: subColor.withValues(alpha: 0.7), fontSize: 10)),
+              Flexible(
+                child: Text(
+                  _formatTimestamp(log.timestamp),
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: subColor, fontSize: 10),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  'IP: ${log.ipAddress}',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: subColor.withValues(alpha: 0.7), fontSize: 10),
+                ),
+              ),
             ],
           ),
         ],
@@ -750,7 +744,11 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
     final safeCount = logs.where((e) => e.isSafe).length;
     final total = logs.length;
-    final compliance = total > 0 ? (safeCount / total * 100).toStringAsFixed(1) : '100.0';
+    final double compliancePct = total > 0 ? (safeCount / total * 100) : 100.0;
+    final compliance = compliancePct.toStringAsFixed(1);
+    final Color badgeColor = compliancePct >= 80.0
+        ? (isDark ? const Color(0xFF34D399) : const Color(0xFF059669))
+        : (compliancePct >= 50.0 ? Colors.amber : Colors.redAccent);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
@@ -766,11 +764,17 @@ class _ReportsScreenState extends State<ReportsScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(settings.translate('compliance_summary_title'), style: TextStyle(color: subColor, fontSize: 11, fontWeight: FontWeight.w900, letterSpacing: 1)),
+              Expanded(
+                child: Text(
+                  settings.translate('compliance_summary_title'),
+                  style: TextStyle(color: subColor, fontSize: 11, fontWeight: FontWeight.w900, letterSpacing: 1),
+                ),
+              ),
+              const SizedBox(width: 8),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(color: Colors.greenAccent.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(10)),
-                child: Text(settings.translate('pct_safe', {'pct': compliance}), style: const TextStyle(color: Colors.greenAccent, fontSize: 9, fontWeight: FontWeight.w900)),
+                decoration: BoxDecoration(color: badgeColor.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(10)),
+                child: Text(settings.translate('pct_safe', {'pct': compliance}), style: TextStyle(color: badgeColor, fontSize: 9, fontWeight: FontWeight.w900)),
               ),
             ],
           ),
@@ -781,15 +785,13 @@ class _ReportsScreenState extends State<ReportsScreen> {
     );
   }
 
-  Widget _buildTrendsSection(BuildContext context, List<WaterQualityData> logs) {
-    return const SizedBox.shrink(); // Placeholder for trends chart block
-  }
-
-  Widget _buildRawLogTile(BuildContext context, WaterQualityData rawData, SettingsService settings) {
+  Widget _buildRawLogTile(BuildContext context, WaterQualityData rawData, SettingsService settings, {String? subtitleOverride}) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final cardColor = Theme.of(context).cardTheme.color;
     final textColor = isDark ? Colors.white : const Color(0xFF0F172A);
     final subColor = isDark ? const Color(0xFF94A3B8) : const Color(0xFF475569);
+    final safeColor = isDark ? const Color(0xFF34D399) : const Color(0xFF059669);
+    final badgeColor = rawData.isSafe ? safeColor : Colors.redAccent;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -797,27 +799,31 @@ class _ReportsScreenState extends State<ReportsScreen> {
       decoration: BoxDecoration(
         color: cardColor,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: (rawData.isSafe ? Colors.greenAccent : Colors.redAccent).withValues(alpha: 0.2)),
+        border: Border.all(color: badgeColor.withValues(alpha: 0.25)),
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(_formatTimestamp(rawData.timestamp), style: TextStyle(color: textColor, fontWeight: FontWeight.bold, fontSize: 12)),
-              Text('pH: ${rawData.ph.toStringAsFixed(2)} | TDS: ${rawData.tds.toInt()} | Turb: ${rawData.turbidity.toStringAsFixed(1)}', style: TextStyle(color: subColor, fontSize: 11)),
-            ],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(subtitleOverride ?? _formatTimestamp(rawData.timestamp), style: TextStyle(color: textColor, fontWeight: FontWeight.bold, fontSize: 12)),
+                const SizedBox(height: 2),
+                Text('pH: ${rawData.ph.toStringAsFixed(2)} | TDS: ${rawData.tds.toInt()} | Turb: ${rawData.turbidity.toStringAsFixed(1)}', style: TextStyle(color: subColor, fontSize: 11)),
+              ],
+            ),
           ),
+          const SizedBox(width: 8),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
             decoration: BoxDecoration(
-              color: (rawData.isSafe ? Colors.greenAccent : Colors.redAccent).withValues(alpha: 0.15),
+              color: badgeColor.withValues(alpha: 0.15),
               borderRadius: BorderRadius.circular(10),
             ),
             child: Text(
               rawData.isSafe ? settings.translate('safe') : settings.translate('unsafe'),
-              style: TextStyle(color: rawData.isSafe ? Colors.greenAccent : Colors.redAccent, fontSize: 9, fontWeight: FontWeight.w900),
+              style: TextStyle(color: badgeColor, fontSize: 9, fontWeight: FontWeight.w900),
             ),
           ),
         ],
@@ -827,7 +833,10 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
   Widget _buildAveragedLogTile(BuildContext context, AveragedLogSession session, SettingsService settings) {
     final data = session.summaryData;
-    return _buildRawLogTile(context, data, settings);
+    final String rangeLabel = session.sampleCount > 1
+        ? '${_formatTimestamp(session.endTime)} (${session.sampleCount}x avg)'
+        : _formatTimestamp(session.endTime);
+    return _buildRawLogTile(context, data, settings, subtitleOverride: rangeLabel);
   }
 
   Widget _buildShowMoreButton(int remaining, SettingsService settings) {
@@ -866,36 +875,45 @@ class _ReportsScreenState extends State<ReportsScreen> {
       backgroundColor: Colors.transparent,
       builder: (context) => StatefulBuilder(
         builder: (context, setModalState) {
-          List<WaterQualityData> filteredTelemetry = _getFilteredRawLogs(telemetryLogs);
-          List<AuditLog> filteredAudit = _getFilteredAuditLogs(auditLogs);
+          final List<WaterQualityData> filteredTelemetry = exportDate != null
+              ? _filterByDate(
+                  telemetryLogs,
+                  (e) => e.timestamp,
+                  useActivePreset: false,
+                  overrideDate: exportDate,
+                  overrideStart: exportStartTime,
+                  overrideEnd: exportEndTime,
+                )
+              : _getFilteredRawLogs(telemetryLogs);
 
-          if (exportDate != null) {
-            final targetDate = exportDate!;
-            DateTime dayStart = DateTime(targetDate.year, targetDate.month, targetDate.day, 0, 0, 0);
-            DateTime dayEnd = DateTime(targetDate.year, targetDate.month, targetDate.day, 23, 59, 59, 999);
-
-            if (exportStartTime != null) {
-              dayStart = DateTime(targetDate.year, targetDate.month, targetDate.day, exportStartTime.hour, exportStartTime.minute);
-            }
-            if (exportEndTime != null) {
-              dayEnd = DateTime(targetDate.year, targetDate.month, targetDate.day, exportEndTime.hour, exportEndTime.minute, 59, 999);
-            }
-
-            filteredTelemetry = filteredTelemetry.where((e) => e.timestamp.isAfter(dayStart.subtract(const Duration(milliseconds: 1))) && e.timestamp.isBefore(dayEnd.add(const Duration(milliseconds: 1)))).toList();
-            filteredAudit = filteredAudit.where((e) => e.timestamp.isAfter(dayStart.subtract(const Duration(milliseconds: 1))) && e.timestamp.isBefore(dayEnd.add(const Duration(milliseconds: 1)))).toList();
-          }
+          final List<AuditLog> filteredAudit = exportDate != null
+              ? (_filterByDate(
+                  auditLogs,
+                  (e) => e.timestamp,
+                  useActivePreset: false,
+                  overrideDate: exportDate,
+                  overrideStart: exportStartTime,
+                  overrideEnd: exportEndTime,
+                )..sort((a, b) => b.timestamp.compareTo(a.timestamp)))
+              : _getFilteredAuditLogs(auditLogs);
 
           final recordCount = exportTarget == 'Audit Trail' ? filteredAudit.length : filteredTelemetry.length;
+          final String exportPeriodLabel = exportDate != null
+              ? '${exportDate!.year}-${exportDate!.month.toString().padLeft(2, '0')}-${exportDate!.day.toString().padLeft(2, '0')}'
+              : _getFilterDescription(settings);
 
           return Container(
-            height: MediaQuery.of(context).size.height * 0.75,
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(context).size.height * 0.85,
+            ),
             decoration: BoxDecoration(
               color: Theme.of(context).scaffoldBackgroundColor,
               borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
             ),
-            child: Padding(
+            child: SingleChildScrollView(
               padding: const EdgeInsets.all(24),
               child: Column(
+                mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Center(
@@ -912,7 +930,12 @@ class _ReportsScreenState extends State<ReportsScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(settings.translate('export_modal_title'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: textColor)),
+                      Expanded(
+                        child: Text(
+                          settings.translate('export_modal_title'),
+                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: textColor),
+                        ),
+                      ),
                       IconButton(
                         icon: const Icon(Icons.close_rounded),
                         onPressed: () => Navigator.pop(context),
@@ -964,16 +987,33 @@ class _ReportsScreenState extends State<ReportsScreen> {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Row(
-                          children: [
-                            const Icon(Icons.calendar_today_rounded, color: Color(0xFF0284C7), size: 18),
-                            const SizedBox(width: 10),
-                            Text(
-                              exportDate != null ? '${exportDate!.year}-${exportDate!.month.toString().padLeft(2, '0')}-${exportDate!.day.toString().padLeft(2, '0')}' : settings.translate('all_dates_filtered'),
-                              style: TextStyle(color: textColor, fontWeight: FontWeight.bold, fontSize: 13),
-                            ),
-                          ],
+                        Expanded(
+                          child: Row(
+                            children: [
+                              const Icon(Icons.calendar_today_rounded, color: Color(0xFF0284C7), size: 18),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  exportDate != null
+                                      ? '${exportDate!.year}-${exportDate!.month.toString().padLeft(2, '0')}-${exportDate!.day.toString().padLeft(2, '0')}'
+                                      : _getFilterDescription(settings),
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(color: textColor, fontWeight: FontWeight.bold, fontSize: 13),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
+                        if (exportDate != null)
+                          IconButton(
+                            icon: const Icon(Icons.clear_rounded, size: 18, color: Colors.redAccent),
+                            tooltip: settings.translate('reset_filter_btn'),
+                            onPressed: () => setModalState(() {
+                              exportDate = null;
+                              exportStartTime = null;
+                              exportEndTime = null;
+                            }),
+                          ),
                         TextButton(
                           onPressed: () async {
                             final d = await showDatePicker(
@@ -989,7 +1029,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                       ],
                     ),
                   ),
-                  const Spacer(),
+                  const SizedBox(height: 24),
 
                   // Export Action Options: Download PDF, Print PDF
                   Text(settings.translate('pdf_export_options', {'count': recordCount.toString()}), style: TextStyle(color: subColor, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 0.8)),
@@ -1003,11 +1043,10 @@ class _ReportsScreenState extends State<ReportsScreen> {
                         child: ElevatedButton.icon(
                           onPressed: recordCount == 0 ? null : () async {
                             Navigator.pop(context);
-                            String period = exportDate != null ? '${exportDate!.year}-${exportDate!.month}-${exportDate!.day}' : 'Filtered History';
                             if (exportTarget == 'Telemetry') {
-                              await PdfService.downloadOrShareReport(filteredTelemetry, 'Water Quality Telemetry Report', filterPeriod: period);
+                              await PdfService.downloadOrShareReport(filteredTelemetry, 'Water Quality Telemetry Report', filterPeriod: exportPeriodLabel);
                             } else {
-                              await PdfService.downloadOrShareAuditTrailReport(filteredAudit, 'System Audit Trail Report', filterPeriod: period);
+                              await PdfService.downloadOrShareAuditTrailReport(filteredAudit, 'System Audit Trail Report', filterPeriod: exportPeriodLabel);
                             }
                           },
                           icon: const Icon(Icons.download_rounded, size: 18),
@@ -1028,11 +1067,10 @@ class _ReportsScreenState extends State<ReportsScreen> {
                         child: OutlinedButton.icon(
                           onPressed: recordCount == 0 ? null : () async {
                             Navigator.pop(context);
-                            String period = exportDate != null ? '${exportDate!.year}-${exportDate!.month}-${exportDate!.day}' : 'Filtered History';
                             if (exportTarget == 'Telemetry') {
-                              await PdfService.generateAndPrintReport(filteredTelemetry, 'Water Quality Telemetry Report', filterPeriod: period);
+                              await PdfService.generateAndPrintReport(filteredTelemetry, 'Water Quality Telemetry Report', filterPeriod: exportPeriodLabel);
                             } else {
-                              await PdfService.generateAndPrintAuditTrailReport(filteredAudit, 'System Audit Trail Report', filterPeriod: period);
+                              await PdfService.generateAndPrintAuditTrailReport(filteredAudit, 'System Audit Trail Report', filterPeriod: exportPeriodLabel);
                             }
                           },
                           icon: const Icon(Icons.print_rounded, size: 18, color: Color(0xFF0284C7)),

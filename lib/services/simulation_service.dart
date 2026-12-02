@@ -82,7 +82,7 @@ class SimulationService extends ChangeNotifier {
         filterHealth: last.filterHealth,
         valveOpen: _lastManualState,
         solarVoltage: last.solarVoltage,
-        timestamp: DateTime.now(),
+        timestamp: last.timestamp,
       );
       _history[_history.length - 1] = updated;
       _controller.add(updated);
@@ -127,7 +127,7 @@ class SimulationService extends ChangeNotifier {
         filterHealth: last.filterHealth,
         valveOpen: autoOpen,
         solarVoltage: last.solarVoltage,
-        timestamp: DateTime.now(),
+        timestamp: last.timestamp,
       );
       _history[_history.length - 1] = updated;
       _controller.add(updated);
@@ -153,8 +153,20 @@ class SimulationService extends ChangeNotifier {
     _auth = auth;
     _syncIntervalSeconds = initialInterval;
     final now = DateTime.now();
-    
-    // Seed initial baseline data so UI never blocks indefinitely
+
+    _timer?.cancel();
+    _cancelFirebaseSubscriptions();
+
+    // 1. If in Live IoT Mode, clear any synthetic seed data and subscribe to Firebase RTDB streams
+    if (_settings != null && !_settings!.isSimulationMode) {
+      _history.clear();
+      _logs.clear();
+      notifyListeners();
+      _initFirebaseListeners();
+      return;
+    }
+
+    // 2. Simulation Mode: seed initial baseline data so charts/UI start immediately
     final defaultInitial = WaterQualityData(
       ph: 7.10,
       tds: 145.0,
@@ -188,15 +200,6 @@ class SimulationService extends ChangeNotifier {
 
     double currentFilterHealth = 100.0;
     if (_history.isNotEmpty) currentFilterHealth = _history.last.filterHealth;
-
-    _timer?.cancel();
-    _cancelFirebaseSubscriptions();
-
-    // 1. If in Live IoT Mode, subscribe to Firebase RTDB streams
-    if (_settings != null && !_settings!.isSimulationMode) {
-      _initFirebaseListeners();
-      return;
-    }
 
     // 2. Otherwise, run simulated data generator (Simulation Mode)
     _timer = Timer.periodic(Duration(seconds: _syncIntervalSeconds), (timer) {
@@ -262,17 +265,19 @@ class SimulationService extends ChangeNotifier {
           if (_history.isEmpty) {
             _history.add(newData);
           } else {
-            if (_history.last.timestamp != newData.timestamp) {
+            final int deltaMs = newData.timestamp.difference(_history.last.timestamp).inMilliseconds;
+            if (deltaMs.abs() < 2000) {
+              // Same sync cycle (live/metrics vs history/logs server timestamp offset)
+              _history[_history.length - 1] = newData;
+            } else if (deltaMs > 0) {
               _history.add(newData);
               if (_history.length > 20) {
                 _history.removeAt(0);
               }
-            } else {
-              _history[_history.length - 1] = newData;
             }
           }
           
-          _controller.add(newData);
+          _controller.add(_history.last);
           notifyListeners();
         } catch (e) {
           debugPrint('Error parsing live metrics from Firebase: $e');
@@ -301,6 +306,29 @@ class SimulationService extends ChangeNotifier {
           _logs.clear();
           _logs.addAll(tempLogs);
           _purgeOldLogs();
+
+          // Backfill live chart history from real Firebase logs so charts aren't empty on startup
+          if (_logs.isNotEmpty) {
+            final int startIdx = _logs.length > 20 ? _logs.length - 20 : 0;
+            final List<WaterQualityData> merged = List<WaterQualityData>.from(_logs.sublist(startIdx));
+            for (final item in _history) {
+              final bool isSameCycle = merged.any(
+                (existing) => existing.timestamp.difference(item.timestamp).inMilliseconds.abs() < 2000,
+              );
+              if (!isSameCycle) {
+                merged.add(item);
+              }
+            }
+            merged.sort((a, b) => a.timestamp.compareTo(b.timestamp));
+            _history
+              ..clear()
+              ..addAll(merged.length > 20 ? merged.sublist(merged.length - 20) : merged);
+
+            if (_history.isNotEmpty) {
+              _controller.add(_history.last);
+            }
+          }
+
           notifyListeners();
         } catch (e) {
           debugPrint('Error parsing historical logs from Firebase: $e');
