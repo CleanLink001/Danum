@@ -216,9 +216,11 @@ class DashboardScreen extends StatelessWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      settings.translate('ai_predictor_title'),
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: Color(0xFF0284C7), letterSpacing: 1),
+                    Expanded(
+                      child: Text(
+                        settings.translate('ai_predictor_title'),
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: Color(0xFF0284C7), letterSpacing: 1),
+                      ),
                     ),
                     IconButton(
                       icon: const Icon(Icons.help_outline_rounded, color: Color(0xFF0284C7), size: 20),
@@ -303,7 +305,6 @@ class DashboardScreen extends StatelessWidget {
                             isManual
                                 ? settings.translate('manual_override_active')
                                 : (isSafe ? settings.translate('auto_cutoff_safe') : settings.translate('auto_shutoff_unsafe')),
-                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               color: isManual ? Colors.orangeAccent : (isSafe ? subColor : const Color(0xFFEF4444)),
                               fontSize: 11,
@@ -538,6 +539,7 @@ class DashboardScreen extends StatelessWidget {
         children: [
           // Header Row: Status Badge & Estimated Days
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
                 child: Container(
@@ -548,14 +550,16 @@ class DashboardScreen extends StatelessWidget {
                     border: Border.all(color: statusColor.withValues(alpha: 0.3)),
                   ),
                   child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(statusIcon, color: statusColor, size: 14),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 1),
+                        child: Icon(statusIcon, color: statusColor, size: 14),
+                      ),
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
                           prediction.statusTitle,
-                          overflow: TextOverflow.ellipsis,
-                          maxLines: 1,
                           style: TextStyle(color: statusColor, fontWeight: FontWeight.w900, fontSize: 10, letterSpacing: 0.3),
                         ),
                       ),
@@ -699,14 +703,16 @@ class DashboardScreen extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(Icons.psychology_rounded, color: Color(0xFF0284C7), size: 18),
+                    const Padding(
+                      padding: EdgeInsets.only(top: 1),
+                      child: Icon(Icons.psychology_rounded, color: Color(0xFF0284C7), size: 18),
+                    ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         '${settings.translate('ai_diagnosis_label')}: ${prediction.primaryCause}',
-                        overflow: TextOverflow.ellipsis,
-                        maxLines: 1,
                         style: const TextStyle(color: Color(0xFF0284C7), fontSize: 12, fontWeight: FontWeight.w900),
                       ),
                     ),
@@ -1030,9 +1036,9 @@ class DashboardScreen extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(label, style: TextStyle(color: subColor, fontSize: 9, fontWeight: FontWeight.bold), maxLines: 1, overflow: TextOverflow.ellipsis),
+                Text(label, style: TextStyle(color: subColor, fontSize: 9, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 2),
-                Text(value, style: TextStyle(color: color, fontWeight: FontWeight.w900, fontSize: 13), maxLines: 1, overflow: TextOverflow.ellipsis),
+                Text(value, style: TextStyle(color: color, fontWeight: FontWeight.w900, fontSize: 13)),
               ],
             ),
           ),

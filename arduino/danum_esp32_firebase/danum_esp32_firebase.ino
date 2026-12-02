@@ -1,6 +1,6 @@
 // ======================================================
 // Danum Water Quality Monitoring System (ESP32)
-// 3 Calibrated Sensors + Firebase RTDB Sync + Buzzer Alert
+// 3 Calibrated Sensors + Firebase RTDB Sync + Buzzer Alert + Green/Red Status LEDs
 // Supports Firebase Authentication (Option A Secure Rules)
 // ======================================================
 
@@ -20,6 +20,8 @@
 #define SOLENOID_PIN       25    // Relay signal pin for Solenoid Valve
 #define RELAY_ACTIVE_LOW   true  // Set to true for Active-LOW 5V relay modules (signal LOW = Relay ON)
 #define BUZZER_PIN         26    // Signal pin for Active Piezo Buzzer (Red wire -> GPIO 26, Black wire -> GND)
+#define RED_LED_PIN        27    // Red LED Anode (+) via 220-330 Ohm resistor -> GPIO 27 (Unsafe water)
+#define GREEN_LED_PIN      14    // Green LED Anode (+) via 220-330 Ohm resistor -> GPIO 14 (Safe water)
 
 // Helper function to drive relay correctly based on Active-LOW / Active-HIGH architecture
 void writeSolenoidState(bool open) {
@@ -30,11 +32,19 @@ void writeSolenoidState(bool open) {
     }
 }
 
+// Helper function to update Green (Safe) / Red (Unsafe) visual cue LEDs
+void updateStatusLEDs(bool isSafe) {
+    digitalWrite(GREEN_LED_PIN, isSafe ? HIGH : LOW);
+    digitalWrite(RED_LED_PIN, isSafe ? LOW : HIGH);
+}
+
 // ================= ADC Configuration =================
 #define ADC_MAX 4095.0
 #define VREF    3.3
 
 // ================= Network & Firebase Config =================
+//#define WIFI_SSID         "NEUE_REGEL"
+//#define WIFI_PASSWORD     "empirE1991"
 #define WIFI_SSID         "Danum_WiFi"
 #define WIFI_PASSWORD     "123456789"
 
@@ -174,6 +184,12 @@ void setup()
     pinMode(BUZZER_PIN, OUTPUT);
     digitalWrite(BUZZER_PIN, LOW);
 
+    // Initialize Green & Red Status LEDs (Default OFF until first reading)
+    pinMode(GREEN_LED_PIN, OUTPUT);
+    pinMode(RED_LED_PIN, OUTPUT);
+    digitalWrite(GREEN_LED_PIN, LOW);
+    digitalWrite(RED_LED_PIN, LOW);
+
     EEPROM.begin(64);
 
     analogReadResolution(12);
@@ -205,7 +221,7 @@ void setup()
     Firebase.begin(&config, &auth);
 
     Serial.println("Firebase ready!");
-    Serial.println("Sensors Active. Solenoid Relay: OK. Buzzer: OK.");
+    Serial.println("Sensors Active. Solenoid Relay: OK. Buzzer: OK. Status LEDs: OK.");
     Serial.println("Starting Monitor...\n");
 }
 
@@ -274,8 +290,11 @@ void loop()
     writeSolenoidState(currentValveState);
 
     // ======================================================
-    // 3.5 Buzzer Unsafe Water Alarm Control
+    // 3.5 Status LEDs & Buzzer Unsafe Water Alarm Control
     // ======================================================
+    // Green LED ON when safe, Red LED ON when unsafe
+    updateStatusLEDs(isWaterSafe);
+
     // When water is dirty & unsafe to drink (!isWaterSafe), buzz every 3 seconds until safe again
     if (!isWaterSafe) {
         unsigned long currentMillis = millis();
@@ -302,6 +321,7 @@ void loop()
         Serial.print(" | TDS="); Serial.print(tds, 1);
         Serial.print(" ppm | NTU="); Serial.print(ntu, 1);
         Serial.print(" | VALVE="); Serial.print(currentValveState ? "OPEN" : "CLOSED");
+        Serial.print(" | LED="); Serial.print(isWaterSafe ? "GREEN" : "RED");
         Serial.print(" | BUZZER="); Serial.print(!isWaterSafe ? "ALARM(3s)" : "OFF");
         Serial.print(" | SYNC="); Serial.print(syncIntervalMs / 1000); Serial.println("s");
     }

@@ -55,15 +55,18 @@ graph TD
     subgraph Outputs
         SOL[Solenoid Valve Relay]
         BUZZ[Active Buzzer (3-24V DC)]
-        R_LED[Status LED]
+        R_LED[Red Status LED (Unsafe)]
+        G_LED[Green Status LED (Safe)]
     end
     
     ESP -->|GPIO 25| SOL
     ESP -->|GPIO 26| BUZZ
     ESP -->|GPIO 27| R_LED
+    ESP -->|GPIO 14| G_LED
     GND_Rail -.->|GND| SOL
     GND_Rail -.->|GND| BUZZ
     GND_Rail -.->|GND via Resistor| R_LED
+    GND_Rail -.->|GND via Resistor| G_LED
 ```
 
 ---
@@ -79,7 +82,8 @@ graph TD
 | **Solenoid Valve Relay** | **IN / SIG** | **GPIO 25** | Digital Output | Control water inflow (Active LOW relay: LOW = Open, HIGH = Close) |
 | **Active Piezo Buzzer** | **RED (+) Wire** | **GPIO 26** | Digital Output | Sound alarm every 3 seconds when water is dirty/unsafe |
 | **Active Piezo Buzzer** | **BLACK (-) Wire**| **GND** | Ground | Common system ground |
-| **Status LED** | **Anode (+)** | **GPIO 27** | Digital Output | Optional status LED (with 220Ω resistor) |
+| **Red Status LED** | **Anode (+)** | **GPIO 27** | Digital Output | Lights up when water is unsafe (with 220Ω–330Ω resistor to GND) |
+| **Green Status LED** | **Anode (+)** | **GPIO 14** | Digital Output | Lights up when water is safe (with 220Ω–330Ω resistor to GND) |
 
 ---
 

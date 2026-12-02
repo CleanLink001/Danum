@@ -463,7 +463,6 @@ class _ReportsScreenState extends State<ReportsScreen> {
                   Expanded(
                     child: Text(
                       '${_getFilterDescription(settings)} • $matchingCount ${settings.translate('records_count_suffix')}',
-                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(color: Color(0xFF0284C7), fontSize: 11, fontWeight: FontWeight.bold),
                     ),
                   ),
